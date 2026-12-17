@@ -1,4 +1,4 @@
-"""Command line: sacva prep | capital | marginal | calibrate | weights | price."""
+"""Command line: sacva run | prep | capital | marginal | calibrate | weights | price."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,9 @@ from . import report
 from .calibrate import calibrate
 from .engine import capital
 from .cva_calc import calc_tables, read_input
+from .extract import ExtractError, parse_bus_dt, resolve_run_ids
+from .loader import BookValidationError
+from .pipeline import run as run_pipeline
 from .marginal import marginal
 from .params import load_params, load_policy
 from .policy import build_trade
@@ -72,10 +75,27 @@ def main(argv: list[str] | None = None) -> int:
     p_p.add_argument("--params", help="regulatory params YAML (default: bundled OSFI CAR Ch. 8)")
     p_p.add_argument("--out", required=True, help="output cva_calc_rf_yyyymmdd.csv")
 
+    p_r = sub.add_parser("run", help="extract the five feeds from Oracle, then prep, capital and weights")
+    p_r.add_argument("--bus-dt", required=True, help="business date: 2026-11-30, 20261130 or 30-nov-2026")
+    p_r.add_argument("--calc-run-id", help="calc run ID, e.g. 648008 (data run ID = without the last 3 digits)")
+    p_r.add_argument("--data-run-id", help="data run ID, e.g. 648 (calc run ID = data run ID + --calc-suffix)")
+    p_r.add_argument("--calc-suffix", default="008", help="3-digit calc run suffix (default 008)")
+    p_r.add_argument("--out-root", default="out", help="run folder parent (default out): <out-root>/<yyyymmdd>_<calc>")
+    p_r.add_argument("--skip-extract", action="store_true", help="rerun on the CSVs already in the run folder")
+    p_r.add_argument("--method", choices=METHODS, help="weights methodology (default: sacva_weights.method)")
+    p_r.add_argument("--policy-config", help="hedging policy YAML (default: bundled)")
+    p_r.add_argument("--grids", action="store_true", help="also write the RW grids (sacva calibrate) to rw_grid.xlsx")
+    p_r.add_argument("--extract-config", help="queries YAML (default: bundled extract.yaml)")
+    p_r.add_argument("--oracle-config", help="Oracle settings YAML (default: ~/.sacva/oracle.yaml)")
+    p_r.add_argument("--mapping", help="input mapping YAML (default: bundled)")
+    p_r.add_argument("--params", help="regulatory params YAML (default: bundled OSFI CAR Ch. 8)")
+
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     if a.cmd == "price":
         return _price(a)
+    if a.cmd == "run":
+        return _run(a)
     params = load_params(a.params)
     pd.set_option("display.width", 160)
     if a.cmd == "prep":
@@ -134,6 +154,22 @@ def main(argv: list[str] | None = None) -> int:
         res["detail"].to_csv(detail, index=False)
         print(res["weights"].to_string(index=False, float_format="{:.4f}".format))
         print(f"\nmethod: {res['method']}\nwritten: {out}, {detail}")
+    return 0
+
+
+def _run(a: argparse.Namespace) -> int:
+    """sacva run; argument, settings, connection and data errors end with a message, not a traceback."""
+    try:
+        ids = resolve_run_ids(a.calc_run_id, a.data_run_id, a.calc_suffix)
+        r = run_pipeline(parse_bus_dt(a.bus_dt), ids, a.out_root, skip_extract=a.skip_extract, method=a.method,
+                         policy_config=a.policy_config, grids=a.grids, extract_config=a.extract_config,
+                         mapping=a.mapping, params_path=a.params, oracle_config=a.oracle_config)
+    except (ExtractError, BookValidationError) as e:
+        print(f"sacva run: {e}", file=sys.stderr)
+        return 1
+    print(r.recon_summary.to_string(index=False, float_format="{:,.4f}".format))
+    print(f"\nrows: " + ", ".join(f"{f} {n:,}" for f, n in r.row_counts.items()))
+    print(f"Total SA-CVA capital: {r.total_capital:,.2f}\nrun folder: {r.folder}")
     return 0
 
 

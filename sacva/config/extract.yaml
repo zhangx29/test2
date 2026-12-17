@@ -1,0 +1,30 @@
+# Queries of `sacva run` (one per input file, saved as <FEED>_yyyymmdd.csv). Bind variables:
+#   :bus_dt       business date (bound as a DATE, independent of the session's NLS date format)
+#   :data_run_id  data run ID (calc run ID without its last 3 digits)
+#   :calc_run_id  calc run ID
+#   :fx_src       fx_src below
+# `binds` lists the variables a query uses (Oracle rejects unused bind names). Copy this file and pass
+# --extract-config to change a query.
+fx_src: WSS
+arraysize: 10000          # rows fetched per round trip
+
+queries:
+  CVA_LD_SENS:
+    sql: SELECT * FROM CCRDATA.CVA_LD_SENS WHERE BUS_DT = :bus_dt AND DATA_RUN_ID = :data_run_id
+    binds: [bus_dt, data_run_id]
+  CVA_LD_HEDGE_SENS:
+    sql: SELECT * FROM CCRDATA.CVA_LD_HEDGE_SENS WHERE BUS_DT = :bus_dt AND DATA_RUN_ID = :data_run_id
+    binds: [bus_dt, data_run_id]
+  CVA_LD_MKT_FX:
+    sql: >-
+      SELECT * FROM CCRDATA.CVA_LD_MKT_FX
+      WHERE BUS_DT = :bus_dt AND DATA_RUN_ID = :data_run_id AND FX_SRC = :fx_src
+    binds: [bus_dt, data_run_id, fx_src]
+  CVA_CALC_RF:
+    sql: SELECT * FROM CCRDATA.CVA_CALC_RF WHERE BUS_DT = :bus_dt AND CALC_RUN_ID = :calc_run_id
+    binds: [bus_dt, calc_run_id]
+  CPTY_UEN:
+    sql: >-
+      SELECT DISTINCT CPTY_CD, UEN FROM CCRDATA.CVA_LD_TRADE
+      WHERE BUS_DT = :bus_dt AND DATA_RUN_ID = :data_run_id
+    binds: [bus_dt, data_run_id]
