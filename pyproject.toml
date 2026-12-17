@@ -11,6 +11,7 @@ dependencies = ["numpy", "pandas", "pyyaml", "openpyxl"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+oracle = ["oracledb>=2"]
 
 [project.scripts]
 sacva = "sacva.cli:main"

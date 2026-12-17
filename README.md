@@ -65,6 +65,45 @@ reported back in the input convention, and a unit CCS trade means SK_CVA = −10
 | `RECON_BREAKS` | only when input RISK_WEIGHT / NW_SENSITIVITY disagree with the OSFI-derived values |
 | `NAME_CONFLICTS` | only when a CCS NAME carries different CREDIT_QUALITY / RISK_SUB_BUCKET / CREDIT_RELATED on different rows (e.g. CVA vs hedge feed); resolved from the CVA rows, and a blank parent never overrides a populated one |
 
+## Automated run: `sacva run`
+
+```bash
+pip install -e .[oracle]                                   # once: python-oracledb (thin mode, no Oracle client)
+sacva run --bus-dt 2026-11-30 --calc-run-id 648008         # or --data-run-id 648 (calc run = 648 + 008)
+```
+
+Pulls the five feeds from Oracle, then runs prep, capital and weights. Data run ID = calc run ID without its last
+3 digits; `--calc-suffix` changes the default `008`. The business date may also be given as `20261130` or
+`30-nov-2026`.
+
+**Connection.** Copy host, port and service name from the SQL Developer connection into `~/.sacva/oracle.yaml`
+(or pass `--oracle-config`):
+
+```yaml
+host: dbhost.example
+port: 1521
+service_name: CCRP
+user: myuser
+```
+
+`dsn: host:port/service` can replace the three lines; env `SACVA_ORACLE_DSN` / `SACVA_ORACLE_USER` override the
+file. The password is never stored: set `SACVA_ORACLE_PASSWORD` for the session, or type it at the prompt.
+
+**Run folder** `out/<yyyymmdd>_<calc_run_id>/` (`--out-root` to change `out`):
+
+| file | step |
+|---|---|
+| `CVA_LD_SENS_`, `CVA_LD_HEDGE_SENS_`, `CVA_LD_MKT_FX_`, `CVA_CALC_RF_`, `CPTY_UEN_yyyymmdd.csv` | extract (CVA_LD_HEDGE_SENS is saved only, not used by prep) |
+| `cva_calc_rf_cpty_yyyymmdd.csv` + `_recon`, `_recon_summary`, `_exceptions` | `sacva prep` (named `_cpty_` so it cannot overwrite `CVA_CALC_RF_yyyymmdd.csv` on Windows) |
+| `cva_calc_yyyymmdd.xlsx` | `sacva capital` |
+| `SACVAWeights.csv`, `SACVAWeights_detail.csv` | `sacva weights` (`--method`, `--policy-config`) |
+| `rw_grid.xlsx` | `sacva calibrate`, with `--grids` |
+| `run_log.txt` | row counts, recon ratios, counterparties without a UEN, total capital, files; written on failure too |
+
+A query returning no rows stops the run. `--skip-extract` reruns everything after the extract on the CSVs already
+in the folder (e.g. after a manual fix). The queries are in `sacva/config/extract.yaml`; to change one, copy the
+file and pass `--extract-config`.
+
 ## Building the input: `sacva prep`
 
 ```bash
@@ -282,5 +321,8 @@ sacva/prep.py       CVA_LD_SENS + CVA_CALC_RF + FX + UEN map -> counterparty-lev
 sacva/weights.py    SACVAWeights.csv
 sacva/config/input_mapping.yaml  CVA_LD_SENS -> CVA_CALC_RF mapping tables
 sacva/report.py     Excel / CSV output
+sacva/extract.py    the five input feeds from the database to CSV (queries in config/extract.yaml)
+sacva/oracle.py     Oracle connection settings and python-oracledb connect
+sacva/pipeline.py   sacva run: extract -> prep -> capital -> weights
 sacva/cli.py        command line
 ```
